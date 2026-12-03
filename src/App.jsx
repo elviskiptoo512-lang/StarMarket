@@ -11,7 +11,10 @@ import { AuthProvider } from "./context/AuthContext";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Profile from "./pages/Profile";
-
+import AdminDashboard from "./pages/AdminDashboard";
+import AdminStudents from "./pages/AdminStudents";
+import AdminListings from "./pages/AdminListings";
+import AdminReports from "./pages/AdminReports";
 function App() {
   return (
     <AuthProvider>
@@ -28,6 +31,10 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/admin" element={<AdminDashboard />} />
+          <Route path="/admin/students" element={<AdminStudents />} />
+          <Route path="/admin/listings" element={<AdminListings />} />
+          <Route path="/admin/reports" element={<AdminReports />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

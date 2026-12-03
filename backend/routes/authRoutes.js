@@ -2,11 +2,13 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { randomInt } from "node:crypto";
 import User from "../models/User.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import multer from "multer";
 import { Readable } from "node:stream";
 import cloudinary from "../config/cloudinary.js";
+import { sendVerificationEmail } from "../config/email.js";
 
 const router = express.Router();
 
@@ -23,9 +25,37 @@ const profileUpload = multer({
     },
 });
 
+// Generate and send a six-digit verification code
+const generateEmailVerificationCode = async (user) => {
+    const code = randomInt(100000, 1000000).toString();
+
+    user.emailVerificationCodeHash = await bcrypt.hash(code, 12);
+    user.emailVerificationExpires = new Date(Date.now() + 10 * 60 * 1000);
+    user.emailVerificationAttempts = 0;
+    user.emailVerificationLastSentAt = new Date();
+
+    await user.save();
+
+    await sendVerificationEmail(user.email, code);
+};
+
+// Generate JWT token
+const generateToken = (user) => {
+    return jwt.sign(
+        {
+            id: user._id,
+            role: user.role,
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: "7d" }
+    );
+};
+
 // Student registration
 router.post("/register", async (req, res) => {
     try {
+
+    
         const { name, email, password } = req.body;
 
         if (!name || !email || !password) {
@@ -48,7 +78,9 @@ router.post("/register", async (req, res) => {
             });
         }
 
-        const existingUser = await User.findOne({ email: normalizedEmail });
+        const existingUser = await User.findOne({
+            email: normalizedEmail,
+        });
 
         if (existingUser) {
             return res.status(409).json({
@@ -58,35 +90,176 @@ router.post("/register", async (req, res) => {
 
         const hashedPassword = await bcrypt.hash(password, 12);
 
-        const user = await User.create({
-            name: name.trim(),
-            email: normalizedEmail,
-            password: hashedPassword,
-        });
+       const user = await User.create({
+    name: name.trim(),
+    email: normalizedEmail,
+    password: hashedPassword,
+});
 
-        const token = jwt.sign(
-            {
-                id: user._id,
-                role: user.role,
-            },
-            process.env.JWT_SECRET,
-            { expiresIn: "7d" }
+const token = generateToken(user);
+
+res.status(201).json({
+    message: "Account created successfully.",
+    token,
+    user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+    },
+});
+
+    } catch (error) {
+        console.error("Registration error:", error.message);
+
+        res.status(500).json({
+            message: "Unable to create account. Please try again.",
+        });
+    }
+});
+
+// Verify student email
+router.post("/verify-email", async (req, res) => {
+    try {
+        const { email, code } = req.body;
+
+        if (!email || !code) {
+            return res.status(400).json({
+                message: "Please provide your email and verification code.",
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        const user = await User.findOne({
+            email: normalizedEmail,
+        }).select("+emailVerificationCodeHash");
+
+        if (!user) {
+            return res.status(404).json({
+                message: "Account not found.",
+            });
+        }
+
+        if (user.isEmailVerified) {
+            return res.status(400).json({
+                message: "Your email is already verified.",
+            });
+        }
+
+        if (!user.emailVerificationCodeHash ||
+            !user.emailVerificationExpires) {
+            return res.status(400).json({
+                message: "No active verification code. Please request another.",
+            });
+        }
+
+        if (user.emailVerificationExpires < new Date()) {
+            return res.status(400).json({
+                message: "Verification code has expired. Please request another.",
+            });
+        }
+
+        if (user.emailVerificationAttempts >= 5) {
+            return res.status(429).json({
+                message: "Too many incorrect attempts. Please request a new code.",
+            });
+        }
+
+        const isValidCode = await bcrypt.compare(
+            code.toString(),
+            user.emailVerificationCodeHash
         );
 
-        res.status(201).json({
-            message: "Account created successfully.",
+        if (!isValidCode) {
+            user.emailVerificationAttempts += 1;
+            await user.save();
+
+            return res.status(400).json({
+                message: "Incorrect verification code.",
+                remainingAttempts: 5 - user.emailVerificationAttempts,
+            });
+        }
+
+        user.isEmailVerified = true;
+        user.emailVerificationCodeHash = null;
+        user.emailVerificationExpires = null;
+        user.emailVerificationAttempts = 0;
+
+        await user.save();
+
+        const token = generateToken(user);
+
+        res.json({
+            message: "Email verified successfully. Welcome to StarMarket!",
             token,
             user: {
                 id: user._id,
                 name: user.name,
                 email: user.email,
                 role: user.role,
+                isEmailVerified: user.isEmailVerified,
             },
         });
+
     } catch (error) {
-        console.error("Registration error:", error.message);
+        console.error("Email verification error:", error.message);
+
         res.status(500).json({
-            message: "Unable to create account. Please try again.",
+            message: "Unable to verify email. Please try again.",
+        });
+    }
+});
+
+// Resend verification code
+router.post("/resend-verification", async (req, res) => {
+    try {
+        const { email } = req.body;
+
+        if (!email) {
+            return res.status(400).json({
+                message: "Please provide your email address.",
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        const user = await User.findOne({
+            email: normalizedEmail,
+        });
+
+        if (!user) {
+            return res.status(404).json({
+                message: "Account not found.",
+            });
+        }
+
+        if (user.isEmailVerified) {
+            return res.status(400).json({
+                message: "Your email is already verified.",
+            });
+        }
+
+        if (
+            user.emailVerificationLastSentAt &&
+            Date.now() - user.emailVerificationLastSentAt.getTime() < 60 * 1000
+        ) {
+            return res.status(429).json({
+                message: "Please wait 60 seconds before requesting another code.",
+            });
+        }
+
+        await generateEmailVerificationCode(user);
+
+        res.json({
+            message: "A new verification code has been sent to your email.",
+        });
+
+    } catch (error) {
+        console.error("Resend verification error:", error.message);
+
+        res.status(500).json({
+            message: "Unable to send verification code. Please try again.",
         });
     }
 });
@@ -104,7 +277,9 @@ router.post("/login", async (req, res) => {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        const user = await User.findOne({ email: normalizedEmail });
+        const user = await User.findOne({
+            email: normalizedEmail,
+        });
 
         if (!user || !(await bcrypt.compare(password, user.password))) {
             return res.status(401).json({
@@ -112,14 +287,15 @@ router.post("/login", async (req, res) => {
             });
         }
 
-        const token = jwt.sign(
-            {
-                id: user._id,
-                role: user.role,
-            },
-            process.env.JWT_SECRET,
-            { expiresIn: "7d" }
-        );
+        if (user.isSuspended) {
+    return res.status(403).json({
+        message: "Your account has been suspended. Please contact StarMarket administration.",
+    });
+}
+
+    
+
+        const token = generateToken(user);
 
         res.json({
             message: "Login successful.",
@@ -129,16 +305,18 @@ router.post("/login", async (req, res) => {
                 name: user.name,
                 email: user.email,
                 role: user.role,
+                isEmailVerified: user.isEmailVerified,
             },
         });
+
     } catch (error) {
         console.error("Login error:", error.message);
+
         res.status(500).json({
             message: "Unable to log in. Please try again.",
         });
     }
 });
-
 
 // Get currently logged-in student
 router.get("/me", authMiddleware, async (req, res) => {
@@ -160,15 +338,16 @@ router.get("/me", authMiddleware, async (req, res) => {
                 phone: user.phone,
                 location: user.location,
                 role: user.role,
+                isEmailVerified: user.isEmailVerified,
             },
         });
+
     } catch (error) {
         res.status(500).json({
             message: "Unable to retrieve student profile.",
         });
     }
 });
-
 
 // Update student profile
 router.put("/me", authMiddleware, async (req, res) => {
@@ -183,6 +362,7 @@ router.put("/me", authMiddleware, async (req, res) => {
                     message: "Name cannot be empty.",
                 });
             }
+
             updates.name = name.trim();
         }
 
@@ -219,8 +399,10 @@ router.put("/me", authMiddleware, async (req, res) => {
                 phone: user.phone,
                 location: user.location,
                 role: user.role,
+                isEmailVerified: user.isEmailVerified,
             },
         });
+
     } catch (error) {
         console.error("Profile update error:", error.message);
 
@@ -230,8 +412,7 @@ router.put("/me", authMiddleware, async (req, res) => {
     }
 });
 
-
- // Upload student profile picture
+// Upload student profile picture
 router.post(
     "/me/photo",
     authMiddleware,
@@ -273,6 +454,7 @@ router.post(
                             message: "Profile picture updated successfully.",
                             profileImage: user.profileImage,
                         });
+
                     } catch (dbError) {
                         res.status(500).json({
                             message: "Image uploaded, but profile could not be updated.",
@@ -290,6 +472,5 @@ router.post(
         }
     }
 );
-
 
 export default router;

@@ -15,7 +15,10 @@ const userSchema = new mongoose.Schema(
             unique: true,
             lowercase: true,
             trim: true,
-            match: [/^[a-zA-Z0-9._%+-]+@daystar\.ac\.ke$/, "Use a valid Daystar University email address."],
+            match: [
+                /^[a-zA-Z0-9._%+-]+@daystar\.ac\.ke$/,
+                "Use a valid Daystar University email address.",
+            ],
         },
 
         password: {
@@ -43,6 +46,45 @@ const userSchema = new mongoose.Schema(
             type: String,
             enum: ["student", "admin"],
             default: "student",
+        },
+
+                // Account suspension
+        isSuspended: {
+            type: Boolean,
+            default: false,
+        },
+
+        suspensionReason: {
+            type: String,
+            default: "",
+            trim: true,
+        },
+
+        // Email verification
+        isEmailVerified: {
+            type: Boolean,
+            default: false,
+        },
+
+        emailVerificationCodeHash: {
+            type: String,
+            default: null,
+            select: false,
+        },
+
+        emailVerificationExpires: {
+            type: Date,
+            default: null,
+        },
+
+        emailVerificationAttempts: {
+            type: Number,
+            default: 0,
+        },
+
+        emailVerificationLastSentAt: {
+            type: Date,
+            default: null,
         },
     },
     { timestamps: true }
