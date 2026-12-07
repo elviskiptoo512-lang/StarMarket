@@ -42,6 +42,13 @@ const userSchema = new mongoose.Schema(
             default: "",
         },
 
+        favorites: [
+    {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Product",
+    },
+],
+
         role: {
             type: String,
             enum: ["student", "admin"],

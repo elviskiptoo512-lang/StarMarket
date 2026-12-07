@@ -75,6 +75,46 @@
     color: #dc2626;
 }
 
+
+.favorite-button {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 38px;
+    height: 38px;
+    border: none;
+    border-radius: 50%;
+    background: white;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 2;
+    transition: all 0.2s ease;
+}
+
+.favorite-button:hover {
+    color: #e11d48;
+    transform: scale(1.08);
+}
+
+.favorite-button.active {
+    color: #e11d48;
+}
+
+.favorite-button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.favorite-error {
+    color: #dc2626;
+    font-size: 12px;
+    margin: 5px 0;
+}
+
+
 /* Status */
 
 .status-badge {

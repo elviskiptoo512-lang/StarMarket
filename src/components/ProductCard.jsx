@@ -1,29 +1,69 @@
+
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Heart, MapPin, Star } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
 import "./ProductCard.css";
 
 function ProductCard({ product }) {
+    const { isAuthenticated, favorites, toggleFavorite } = useAuth();
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+
+    const isFavorite = favorites.includes(product.id || product._id);
+
+    const handleFavorite = async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (!isAuthenticated) {
+            setError("Please log in to save favorites.");
+            return;
+        }
+
+        if (saving) return;
+
+        try {
+            setSaving(true);
+            setError("");
+            await toggleFavorite(product.id || product._id);
+        } catch (err) {
+            console.error("Favorite update failed:", err);
+            setError("Unable to update favorite. Try again.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
     return (
         <article className="product-card">
 
-            {/* Product Image */}
             <Link
-                to={`/product/${product.id}`}
+                to={`/product/${product.id || product._id}`}
                 className="product-image-link"
             >
                 <div className="product-image-container">
                     <img
-                        src={product.images[0]}
+                        src={product.images?.[0]}
                         alt={product.title}
                         className="product-image"
                     />
 
                     <button
-                        className="favorite-button"
-                        aria-label="Add to favorites"
-                        onClick={(event) => event.preventDefault()}
+                        className={`favorite-button ${isFavorite ? "active" : ""}`}
+                        aria-label={
+                            isFavorite
+                                ? "Remove from favorites"
+                                : "Add to favorites"
+                        }
+                        onClick={handleFavorite}
+                        disabled={saving}
+                        type="button"
                     >
-                        <Heart size={18} />
+                        <Heart
+                            size={18}
+                            fill={isFavorite ? "currentColor" : "none"}
+                        />
                     </button>
 
                     <span
@@ -34,7 +74,10 @@ function ProductCard({ product }) {
                 </div>
             </Link>
 
-            {/* Product Information */}
+            {error && (
+                <p className="favorite-error">{error}</p>
+            )}
+
             <div className="product-info">
 
                 <div className="product-category">
@@ -42,7 +85,7 @@ function ProductCard({ product }) {
                 </div>
 
                 <Link
-                    to={`/product/${product.id}`}
+                    to={`/product/${product.id || product._id}`}
                     className="product-title-link"
                 >
                     <h3 className="product-title">
@@ -51,11 +94,10 @@ function ProductCard({ product }) {
                 </Link>
 
                 <div className="product-price">
-                    KSh {product.price.toLocaleString()}
+                    KSh {Number(product.price).toLocaleString()}
                 </div>
 
                 <div className="product-details">
-
                     <span className="product-condition">
                         {product.condition}
                     </span>
@@ -64,14 +106,11 @@ function ProductCard({ product }) {
                         <MapPin size={14} />
                         {product.location}
                     </span>
-
                 </div>
 
-                {/* Seller */}
                 <div className="product-seller">
-
                     <div className="seller-avatar">
-                        {product.seller.charAt(0)}
+                        {product.seller?.charAt(0)}
                     </div>
 
                     <div className="seller-info">
@@ -88,11 +127,9 @@ function ProductCard({ product }) {
                             ✓ Verified
                         </span>
                     )}
-
                 </div>
 
             </div>
-
         </article>
     );
 }

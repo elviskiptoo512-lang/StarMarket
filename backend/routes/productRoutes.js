@@ -6,6 +6,7 @@ import Product from "../models/Product.js";
 import User from "../models/User.js";
 import cloudinary from "../config/cloudinary.js";
 import authMiddleware from "../middleware/authMiddleware.js";
+import mongoose from "mongoose";
 
 const router = express.Router();
 
@@ -55,6 +56,78 @@ router.get("/", async (req, res) => {
     try {
         const products = await Product.find().sort({ createdAt: -1 });
         res.json(products);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+});
+
+// Get all favorite products belonging to the logged-in student
+router.get("/favorites", authMiddleware, async (req, res) => {
+    try {
+        const user = await User.findById(req.user.id)
+            .populate("favorites");
+
+        if (!user) {
+            return res.status(404).json({
+                message: "Student account not found.",
+            });
+        }
+
+        res.json(user.favorites);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+});
+
+// Add a product to favorites
+router.post("/:id/favorite", authMiddleware, async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({
+                message: "Invalid product ID.",
+            });
+        }
+
+        const product = await Product.findById(id);
+
+        if (!product) {
+            return res.status(404).json({
+                message: "Product not found.",
+            });
+        }
+
+        await User.findByIdAndUpdate(req.user.id, {
+            $addToSet: { favorites: product._id },
+        });
+
+        res.json({
+            message: "Product added to favorites.",
+        });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+});
+
+// Remove a product from favorites
+router.delete("/:id/favorite", authMiddleware, async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({
+                message: "Invalid product ID.",
+            });
+        }
+
+        await User.findByIdAndUpdate(req.user.id, {
+            $pull: { favorites: id },
+        });
+
+        res.json({
+            message: "Product removed from favorites.",
+        });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
